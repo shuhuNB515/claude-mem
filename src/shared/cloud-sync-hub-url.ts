@@ -21,7 +21,10 @@ export function checkCloudSyncHubUrl(raw: unknown): { url: string; refusal: stri
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     return { url: '', refusal: 'Cloud Sync hub URL refused: only https (or http to this machine) is allowed' };
   }
-  if (url.username || url.password || /[?#]/.test(url.href)) {
+  // WHATWG URL parsing leaves username and password empty for bare `@` or `:@`
+  // userinfo delimiters, yet the returned value preserves them verbatim.
+  const authority = value.replace(/[\t\r\n]/g, '').replace(/^https?:[\\/]+/i, '').split(/[/?#\\]/, 1)[0];
+  if (url.username || url.password || authority.includes('@') || /[?#]/.test(url.href)) {
     return { url: '', refusal: 'Cloud Sync hub URL refused: it carries credentials, a query or a fragment' };
   }
   if (url.protocol === 'http:' && !isLoopbackHostname(url.hostname)) {

@@ -32,6 +32,11 @@ describe('normalizeCloudSyncHubUrl', () => {
 
   it('rejects credentials, a query, or a fragment', () => {
     expect(normalizeCloudSyncHubUrl('https://user:pass@sync.cmem.ai')).toBe('');
+    expect(normalizeCloudSyncHubUrl('https://@sync.cmem.ai')).toBe('');
+    expect(normalizeCloudSyncHubUrl('https://:@sync.cmem.ai')).toBe('');
+    expect(normalizeCloudSyncHubUrl('https://\t:@sync.cmem.ai')).toBe('');
+    expect(checkCloudSyncHubUrl('https://@sync.cmem.ai').refusal).toContain('credentials');
+    expect(checkCloudSyncHubUrl('https://:@sync.cmem.ai').refusal).toContain('credentials');
     expect(normalizeCloudSyncHubUrl('https://sync.cmem.ai/?x=1')).toBe('');
     expect(normalizeCloudSyncHubUrl('https://sync.cmem.ai/#x')).toBe('');
     expect(normalizeCloudSyncHubUrl('https://sync.cmem.ai?')).toBe('');
@@ -43,8 +48,9 @@ describe('normalizeCloudSyncHubUrl', () => {
     expect(checkCloudSyncHubUrl('https://sync.cmem.ai#').refusal).toContain('query or a fragment');
   });
 
-  it('allows percent-encoded question marks and hashes in path segments', () => {
+  it('allows percent-encoded question marks, hashes, and @ signs in path segments', () => {
     expect(normalizeCloudSyncHubUrl('https://sync.cmem.ai/sync%3F%23/')).toBe('https://sync.cmem.ai/sync%3F%23');
+    expect(normalizeCloudSyncHubUrl('https://sync.cmem.ai/@org/')).toBe('https://sync.cmem.ai/@org');
   });
 
   it('treats empty and malformed values as unconfigured', () => {
