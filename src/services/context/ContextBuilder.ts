@@ -765,6 +765,7 @@ export async function generateContextWithStats(
       mode: options.mode ?? globalMode,
       ...(options.mode && options.mode !== globalMode ? { globalMode } : {}),
       config,
+      ...(options.readKeys?.length ? { readKeys: options.readKeys } : {}),
     });
   }
 
@@ -782,7 +783,10 @@ export async function generateContextWithStats(
     const db = { db: rawDb };
     // Every key these projects are stored under, including one hop of a merge
     // chain, so a `project merge` brings the merged project's adopted rows along.
-    const queryProjects = projectReadKeys(rawDb, scope.projects.length > 1 ? scope.projects : [scope.project]);
+    // Reuse pre-expanded keys when the cache refresh already looked them up (#8154).
+    const queryProjects = options.readKeys?.length
+      ? options.readKeys
+      : projectReadKeys(rawDb, scope.projects.length > 1 ? scope.projects : [scope.project]);
     // Bind only hidden commits some row was made on: the list can run to thousands.
     const scopedTo = cutBranchScopeToStamped(branchScope, () => stampedCommitShas(rawDb));
     const observations = queryObservationsMulti(db, queryProjects, scope.config, scope.platformSource, scopedTo);

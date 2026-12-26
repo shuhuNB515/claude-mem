@@ -71,7 +71,7 @@ export interface ContextVariantRender {
 }
 
 export interface ContextCacheServiceOptions {
-  renderVariant: (keys: ContextCacheKeys) => Promise<ContextVariantRender>;
+  renderVariant: (keys: ContextCacheKeys, readKeys?: string[]) => Promise<ContextVariantRender>;
   /** Every stored key a read of `projects` matches (projectReadKeys). */
   expandProjectReadKeys: (projects: string[]) => string[] | Promise<string[]>;
   /** Every project in the local catalog, to keep the hook's stored list current (refreshContextProjectCatalog). */
@@ -408,7 +408,7 @@ export class ContextCacheService {
         // Writes to the pending render's scope still queue a later refresh,
         // without replacing the scope needed to invalidate the body on disk.
         variant.renderReadKeys = new Set([...variant.keys.projects, ...readKeys].map(project => project.toLowerCase()));
-        const render = await this.options.renderVariant(variant.keys);
+        const render = await this.options.renderVariant(variant.keys, readKeys);
         // A queued render owns this exact registry entry. Teardown or eviction
         // can remove it while the renderer awaits, and a later live request
         // may already have learned a replacement with the same cache key.

@@ -13,6 +13,8 @@ export interface ContextReadOptions {
   mode?: ModeConfig;
   /** The mode the shared Rules + Tools file describes; the worker's global mode when absent. */
   globalMode?: ModeConfig;
+  /** Pre-expanded project read keys (projectReadKeys) to avoid a second alias lookup during cache refreshes (#8154). */
+  readKeys?: string[];
 }
 
 export interface ContextReadResult {
@@ -30,6 +32,8 @@ export interface ContextRenderRequest {
   /** The worker's global mode, when the render uses another (a project's, or one widened by GStack). */
   globalMode?: ModeConfig;
   config: ContextConfig;
+  /** Pre-expanded project read keys (projectReadKeys) to avoid a second alias lookup during cache refreshes (#8154). */
+  readKeys?: string[];
 }
 
 export interface ContextReadExecutor {

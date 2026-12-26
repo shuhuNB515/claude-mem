@@ -75,6 +75,8 @@ interface ContextInjectRequest {
   compactionNote?: { text: string; maxBodyChars: number };
   /** The asking checkout's branch, as its hook read it; null shows every branch's memory. */
   branchHead: BranchHead | null;
+  /** Pre-expanded project read keys from a cache refresh, avoiding a duplicate alias lookup (#8154). */
+  readKeys?: string[];
 }
 
 interface ContextInjectRender {
@@ -997,7 +999,7 @@ export class SearchRoutes extends BaseRouteHandler {
    * route sends with "Include last message" off, before its placeholders are
    * filled: any session may read it, so it never carries a prior reply.
    */
-  async renderContextVariant(keys: ContextCacheKeys): Promise<ContextVariantRender> {
+  async renderContextVariant(keys: ContextCacheKeys, readKeys?: string[]): Promise<ContextVariantRender> {
     const rendered = await this.renderContextInjectBody({
       projects: keys.projects,
       cwd: keys.cwd,
@@ -1007,6 +1009,7 @@ export class SearchRoutes extends BaseRouteHandler {
       full: false,
       includePriorMessage: false,
       branchHead: keys.branchHead ?? null,
+      ...(readKeys?.length ? { readKeys } : {}),
     });
     return { body: rendered.body, cacheable: rendered.cacheable, ...(rendered.readKeys ? { readKeys: rendered.readKeys } : {}) };
   }
@@ -1097,6 +1100,7 @@ export class SearchRoutes extends BaseRouteHandler {
     }, forHuman, {
       execution: this.contextReader ? 'worker' : 'inline',
       reader: this.contextReader ?? undefined,
+      ...(request.readKeys?.length ? { readKeys: request.readKeys } : {}),
       ...contextModeOptions(request.projectMode, platformSource),
     });
     return { body: contextResult.text, stats: contextResult.stats, cacheable,

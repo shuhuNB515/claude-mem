@@ -1580,9 +1580,9 @@ export class WorkerService implements WorkerRef {
       // Precomputed SessionStart context (liveness plan, Phase 6): the route
       // records each live render, the service re-renders on writes.
       this.contextCacheService = new ContextCacheService({
-        renderVariant: (keys) => {
+        renderVariant: (keys, readKeys) => {
           if (!this.searchRoutes) throw new Error('Context cache render before search routes exist');
-          return this.searchRoutes.renderContextVariant(keys);
+          return this.searchRoutes.renderContextVariant(keys, readKeys);
         },
         expandProjectReadKeys: (projects) => contextReader.readKeys(projects),
         listCatalogProjects: () => this.dbManager.getSessionStore().getProjectCatalog().projects,
