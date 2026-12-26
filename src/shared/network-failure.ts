@@ -44,12 +44,30 @@ function isLocalNetworkHostname(hostname: string): boolean {
  * suffixes (`host.docker.internal`). Plain http to these never crosses the
  * public internet.
  */
+function parseMappedIpv4(host: string): string | null {
+  const dotted = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
+  if (dotted) return dotted[1];
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (!hex) return null;
+  const hi = parseInt(hex[1], 16);
+  const lo = parseInt(hex[2], 16);
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
 export function isPrivateNetworkHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const rawHost = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const hasTrailingDot = rawHost.endsWith('.');
+  const host = hasTrailingDot ? rawHost.slice(0, -1) : rawHost;
+  if (!host) return false;
   if (isLoopbackHostname(host) || isLocalNetworkHostname(host)) return true;
-  if (host.includes(':')) return /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
+  if (host.includes(':')) {
+    const mappedIpv4 = parseMappedIpv4(host);
+    if (mappedIpv4) return isPrivateNetworkHostname(mappedIpv4);
+    return /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
+  }
   if (IPV4_LITERAL.test(host)) return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host);
-  return !host.includes('.') || /\.(internal|lan|home\.arpa)$/.test(host);
+  if (!host.includes('.')) return !hasTrailingDot;
+  return /\.(internal|lan|home\.arpa)$/.test(host);
 }
 
 function errorCode(cause: unknown): string | undefined {

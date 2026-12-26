@@ -98,8 +98,29 @@ describe('resolveChatCompletionsUrl', () => {
     'http://host.docker.internal:11434/v1',
     'http://gpu-box.local:1234/v1',
     'http://gpu-box.lan:1234/v1',
+    'http://gpu-box.local.:1234/v1',
+    'http://host.docker.internal.:11434/v1',
+    'http://localhost.:11434/v1',
   ])('keeps plain http to a private destination: %s', (baseUrl) => {
     expect(resolveChatCompletionsUrl(baseUrl)).toBe(`${baseUrl}/chat/completions`);
+  });
+
+  it.each([
+    ['http://[::ffff:192.168.1.20]:11434/v1', 'http://[::ffff:c0a8:114]:11434/v1/chat/completions'],
+    ['http://[::ffff:127.0.0.1]:11434/v1', 'http://[::ffff:7f00:1]:11434/v1/chat/completions'],
+    ['http://[::ffff:100.64.0.1]:11434/v1', 'http://[::ffff:6440:1]:11434/v1/chat/completions'],
+  ])('keeps plain http to a private IPv4-mapped IPv6 destination: %s', (baseUrl, expected) => {
+    expect(resolveChatCompletionsUrl(baseUrl)).toBe(expected);
+  });
+
+  it.each([
+    'http://192.168.attacker.com./v1',
+    'http://example.com./v1',
+    'http://com./v1',
+    'http://[::ffff:8.8.8.8]:11434/v1',
+    'http://[::ffff:100.128.0.1]:11434/v1',
+  ])('refuses plain http to public trailing-dot or mapped IPv4 destinations: %s', (baseUrl) => {
+    expect(resolveChatCompletionsUrl(baseUrl)).toBe('');
   });
 
   it('says why a public plain-http URL was refused, without calling it a non-http URL', () => {
