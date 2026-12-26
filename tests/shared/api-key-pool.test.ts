@@ -198,6 +198,14 @@ describe('a spent pool does not push its own recovery further away', () => {
     expect(keyCooldownRemainingMs('gemini', 'k2')).toBeLessThanOrEqual(5_000);
     expect(keyCooldownRemainingMs('gemini', 'k3')).toBeLessThanOrEqual(5_000);
   });
+
+  it('falls back to the default rate_limit cooldown when retryAfterMs is non-finite', () => {
+    const now = 1_000_000;
+    markKeyCooldown('gemini', 'nan-key', 'rate_limit', Number.NaN, now);
+    markKeyCooldown('gemini', 'inf-key', 'rate_limit', Number.POSITIVE_INFINITY, now);
+    expect(keyCooldownRemainingMs('gemini', 'nan-key', now)).toBe(60_000);
+    expect(keyCooldownRemainingMs('gemini', 'inf-key', now)).toBe(60_000);
+  });
 });
 
 /**

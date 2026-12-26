@@ -145,7 +145,7 @@ function asClassified(err: unknown): ClassifiedLike | null {
   const code = (err as { code?: unknown }).code;
   return {
     kind,
-    ...(typeof retryAfterMs === 'number' ? { retryAfterMs } : {}),
+    ...(typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) ? { retryAfterMs } : {}),
     ...(typeof code === 'string' ? { code } : {}),
   };
 }
@@ -345,7 +345,7 @@ function poolState(poolId: KeyPoolId): Map<string, KeyCooldown> {
 }
 
 function cooldownMsFor(kind: string, retryAfterMs: number | undefined): number {
-  if (kind === 'rate_limit' && retryAfterMs !== undefined) {
+  if (kind === 'rate_limit' && retryAfterMs !== undefined && Number.isFinite(retryAfterMs)) {
     return Math.min(Math.max(retryAfterMs, RATE_LIMIT_COOLDOWN_MIN_MS), RATE_LIMIT_COOLDOWN_MAX_MS);
   }
   return KEY_COOLDOWN_MS[kind] ?? KEY_COOLDOWN_MS.rate_limit;
