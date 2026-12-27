@@ -39,7 +39,8 @@ export function resolveEndpointModelId(
   const providerID = hostModelId.slice(0, slash);
   const modelID = hostModelId.slice(slash + 1);
 
-  const provider = plainObject(providerConfig?.[providerID]);
+  if (!providerConfig || !Object.hasOwn(providerConfig, providerID)) return undefined;
+  const provider = plainObject(providerConfig[providerID]);
   const models = plainObject(provider?.models);
   if (!models || !Object.hasOwn(models, modelID)) return undefined;
 
@@ -102,12 +103,14 @@ export function resolveEndpointModelIdWithIdentity(
   const slash = hostModelId.indexOf('/');
   if (slash <= 0 || slash === hostModelId.length - 1) return undefined;
 
-  const provider = plainObject(providerConfig?.[hostModelId.slice(0, slash)]);
+  const providerID = hostModelId.slice(0, slash);
+  if (!providerConfig || !Object.hasOwn(providerConfig, providerID)) return undefined;
+  const provider = plainObject(providerConfig[providerID]);
   if (!provider) return undefined;
   const options = plainObject(provider.options);
   const endpointBase = normalizedEndpointBase(apiUrl);
   if (!endpointBase) return undefined;
-  const declared = [provider.baseURL, provider.baseUrl, options?.baseURL];
+  const declared = [provider.baseURL, provider.baseUrl, options?.baseURL, options?.baseUrl];
   if (!declared.some(value => normalizedEndpointBase(value) === endpointBase)) return undefined;
 
   return { id: hostModelId.slice(slash + 1), identity: true };

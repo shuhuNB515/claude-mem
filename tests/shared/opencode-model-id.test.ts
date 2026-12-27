@@ -109,6 +109,22 @@ describe('builtin-model-identity-when-provider-matches-endpoint', () => {
       { hy4: { options: { baseURL: 'http://127.0.0.1:1234/v1/chat/completions' } } },
       LOCAL_API_URL,
     )).toEqual({ id: 'options-key', identity: true });
+    expect(resolveEndpointModelIdWithIdentity(
+      'hy4/options-camel-key',
+      { hy4: { options: { baseUrl: 'http://127.0.0.1:1234/v1/' } } },
+      LOCAL_API_URL,
+    )).toEqual({ id: 'options-camel-key', identity: true });
+  });
+
+  it('ignores inherited prototype properties on providerConfig', () => {
+    const inherited = Object.create({
+      hy4: {
+        baseURL: 'http://127.0.0.1:1234/v1',
+        models: { mapped: { modelID: 'endpoint-mapped' } },
+      },
+    }) as Record<string, unknown>;
+    expect(resolveEndpointModelId('hy4/mapped', inherited)).toBeUndefined();
+    expect(resolveEndpointModelIdWithIdentity('hy4/builtin', inherited, LOCAL_API_URL)).toBeUndefined();
   });
 });
 
