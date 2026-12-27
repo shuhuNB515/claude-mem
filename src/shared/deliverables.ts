@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
 import fs, { closeSync, constants, copyFileSync, fstatSync, type Stats, lstatSync, mkdirSync, openSync, readSync, renameSync, statSync, unlinkSync } from 'fs';
-import { basename, extname, join, relative, isAbsolute } from 'path';
+import { basename, extname, join, relative, isAbsolute, sep } from 'path';
 import { resolveDataDir } from './paths.js';
 
 /**
@@ -54,7 +54,7 @@ export function resolveDeliverableBucketDir(projectKey: string, deliverablesDir:
 /** True when `path` is inside the deliverables directory: the only place the deliverables route may serve from. */
 export function isInsideDeliverablesDir(path: string, deliverablesDir: string = resolveDeliverablesDir()): boolean {
   const rel = relative(deliverablesDir, path);
-  return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel);
+  return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /**
@@ -109,9 +109,11 @@ export function sha256OfFile(path: string, expected?: Stats): string {
  * the extension stay. Throws when the extension alone leaves no room for a name.
  */
 export function deliverableBucketFileName(sourcePath: string, sha256: string): string {
-  const ext = extname(sourcePath);
+  const rawExt = extname(sourcePath);
+  const cleanedExt = safeName(rawExt.slice(1));
+  const ext = cleanedExt ? `.${cleanedExt}` : '';
   const suffix = `-${sha256.slice(0, CONTENT_HASH_LENGTH)}${ext}`;
-  const name = `${fitName(safeName(basename(sourcePath, ext)) || 'deliverable', suffix)}${suffix}`;
+  const name = `${fitName(safeName(basename(sourcePath, rawExt)) || 'deliverable', suffix)}${suffix}`;
   if (Buffer.byteLength(name, 'utf8') > NAME_MAX_BYTES) {
     throw new Error(`${basename(sourcePath)}: its extension leaves no room for a ${NAME_MAX_BYTES}-byte bucket name`);
   }

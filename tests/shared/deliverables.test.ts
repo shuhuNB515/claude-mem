@@ -65,6 +65,13 @@ describe('deliverableBucketFileName', () => {
   it('refuses an extension that leaves no room for a name', () => {
     expect(() => deliverableBucketFileName(`/w/x.${'e'.repeat(260)}`, sha)).toThrow(/leaves no room/);
   });
+
+  it('sanitizes unsafe characters in the extension and drops bare trailing dots', () => {
+    expect(deliverableBucketFileName('/w/report.md?v=1', sha)).toBe('report-aaaaaaaa.md-v=1');
+    expect(deliverableBucketFileName('/w/notes.a:b*', sha)).toBe('notes-aaaaaaaa.a-b');
+    expect(deliverableBucketFileName('/w/draft.???', sha)).toBe('draft-aaaaaaaa');
+    expect(deliverableBucketFileName('/w/trailing.', sha)).toBe('trailing-aaaaaaaa');
+  });
 });
 
 describe('copyDeliverableIntoBucket', () => {
@@ -115,7 +122,10 @@ describe('copyDeliverableIntoBucket', () => {
 
   it('serves only paths inside the deliverables directory', () => {
     expect(isInsideDeliverablesDir(join(deliverablesDir, 'p', 'a.pdf'), deliverablesDir)).toBe(true);
+    expect(isInsideDeliverablesDir(join(deliverablesDir, '..notes.md'), deliverablesDir)).toBe(true);
+    expect(isInsideDeliverablesDir(join(deliverablesDir, '..bucket', 'a.pdf'), deliverablesDir)).toBe(true);
     expect(isInsideDeliverablesDir(deliverablesDir, deliverablesDir)).toBe(false);
+    expect(isInsideDeliverablesDir(dir, deliverablesDir)).toBe(false);
     expect(isInsideDeliverablesDir(join(dir, 'a.pdf'), deliverablesDir)).toBe(false);
     expect(isInsideDeliverablesDir(join(deliverablesDir, '..', 'a.pdf'), deliverablesDir)).toBe(false);
   });
