@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { formatHostForUrl, InvalidWorkerUrlError, normalizeWorkerBaseUrl } from '../../src/shared/worker-url';
+import { formatHostForUrl, InvalidWorkerUrlError, isLoopbackHostname, normalizeWorkerBaseUrl } from '../../src/shared/worker-url';
 
 describe('formatHostForUrl', () => {
   it('brackets a bare IPv6 address', () => {
@@ -62,3 +62,51 @@ describe('worker base URL delimiters', () => {
       .toBe('https://worker.example/mem%3F%23');
   });
 });
+
+describe('isLoopbackHostname', () => {
+  it('accepts valid loopback hostnames and IPv4/IPv6 loopback literals', () => {
+    for (const host of [
+      'localhost',
+      'localhost.',
+      'app.localhost',
+      'a.b.localhost.',
+      '127.0.0.1',
+      '127.255.255.254',
+      '::1',
+      '[::1]',
+      '0:0:0:0:0:0:0:1',
+      '[::ffff:127.0.0.1]',
+      '[::ffff:7f00:1]',
+      '::ffff:127.0.0.1',
+    ]) {
+      expect(isLoopbackHostname(host)).toBe(true);
+    }
+    expect(normalizeWorkerBaseUrl('http://localhost.:37777')).toBe('http://localhost.:37777');
+    expect(normalizeWorkerBaseUrl('http://[::ffff:127.0.0.1]:37777')).toBe('http://[::ffff:7f00:1]:37777');
+  });
+
+  it('rejects out-of-range IPv4 octets, unmatched brackets, empty labels, and non-IPv6 bracketed hosts', () => {
+    for (const host of [
+      '',
+      '.localhost',
+      'a..localhost',
+      '-bad.localhost',
+      '127.999.0.1',
+      '127.0.0.256',
+      '127.01.0.1',
+      '127.1',
+      '[localhost',
+      'localhost]',
+      '[localhost]',
+      '[127.0.0.1]',
+      '[::1',
+      '::1]',
+      '[::ffff:192.168.1.1]',
+      '[::ffff:c0a8:101]',
+      '::2',
+    ]) {
+      expect(isLoopbackHostname(host)).toBe(false);
+    }
+  });
+});
+

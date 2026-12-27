@@ -45,8 +45,51 @@ export function normalizeWorkerBaseUrl(raw: string): string {
   return url.toString().replace(/\/+$/, '');
 }
 
+const IPV4_OCTET = '(?:0|[1-9]\\d?|1\\d\\d|2[0-4]\\d|25[0-5])';
+const LOOPBACK_IPV4_PATTERN = new RegExp(`^127(?:\\.${IPV4_OCTET}){3}$`);
+const DNS_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function isLoopbackIpv6(host: string): boolean {
+  const lastColon = host.lastIndexOf(':');
+  let normalized = host;
+  if (lastColon !== -1 && host.includes('.')) {
+    const ipv4Part = host.slice(lastColon + 1);
+    if (!LOOPBACK_IPV4_PATTERN.test(ipv4Part)) return false;
+    const octets = ipv4Part.split('.').map(Number);
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${host.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+  const halves = normalized.split('::');
+  if (halves.length > 2) return false;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const total = left.length + right.length;
+  if (halves.length === 1 ? total !== 8 : total >= 8) return false;
+  const groups = [...left, ...Array<string>(8 - total).fill('0'), ...right];
+  if (!groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) return false;
+  const nums = groups.map((group) => parseInt(group, 16));
+  if (nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0
+    && nums[4] === 0 && nums[5] === 0 && nums[6] === 0 && nums[7] === 1) {
+    return true;
+  }
+  return nums[0] === 0 && nums[1] === 0 && nums[2] === 0 && nums[3] === 0
+    && nums[4] === 0 && nums[5] === 0xffff && (nums[6] >> 8) === 0x7f;
+}
+
 export function isLoopbackHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  return host === 'localhost' || host.endsWith('.localhost') || host === '::1'
-    || /^127(?:\.\d{1,3}){1,3}$/.test(host);
+  const raw = hostname.trim().toLowerCase();
+  if (!raw) return false;
+  const bracketed = raw.startsWith('[') && raw.endsWith(']');
+  if (!bracketed && (raw.includes('[') || raw.includes(']'))) return false;
+  const host = bracketed ? raw.slice(1, -1) : raw;
+  if (bracketed) return isLoopbackIpv6(host);
+
+  const name = host.endsWith('.') ? host.slice(0, -1) : host;
+  if (name === 'localhost') return true;
+  if (name.endsWith('.localhost')) {
+    const prefix = name.slice(0, -'.localhost'.length);
+    return prefix.length > 0 && prefix.split('.').every((label) => DNS_LABEL_PATTERN.test(label));
+  }
+  return LOOPBACK_IPV4_PATTERN.test(host) || isLoopbackIpv6(host);
 }
