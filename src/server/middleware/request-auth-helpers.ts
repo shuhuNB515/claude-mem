@@ -32,7 +32,13 @@ export function parseHostWithoutPort(rawHost: string): string {
   const host = rawHost.trim().toLowerCase();
   if (host.startsWith('[')) {
     const closeBracketIndex = host.indexOf(']');
-    return closeBracketIndex === -1 ? host : host.slice(1, closeBracketIndex);
+    if (closeBracketIndex === -1) return host;
+    const inner = host.slice(1, closeBracketIndex);
+    const rest = host.slice(closeBracketIndex + 1);
+    if ((rest === '' || /^:\d+$/.test(rest)) && isIPv6(inner)) {
+      return inner;
+    }
+    return host;
   }
 
   const lastColonIndex = host.lastIndexOf(':');

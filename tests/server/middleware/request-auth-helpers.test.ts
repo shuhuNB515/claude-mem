@@ -50,14 +50,36 @@ describe('request-auth-helpers', () => {
       expect(hasLoopbackHostHeader(req('127.0.0.1:3000'))).toBe(true);
       expect(hasLoopbackHostHeader(req('localhost'))).toBe(true);
       expect(hasLoopbackHostHeader(req('[::1]'))).toBe(true);
+      expect(hasLoopbackHostHeader(req('[::1]:37777'))).toBe(true);
     });
     it('rejects remote hosts', () => expect(hasLoopbackHostHeader(req('192.168.1.5:3000'))).toBe(false));
+    it('rejects malformed or spoofed bracketed hosts', () => {
+      expect(hasLoopbackHostHeader(req('[::1]evil.example'))).toBe(false);
+      expect(hasLoopbackHostHeader(req('[::1]evil.example:37777'))).toBe(false);
+      expect(hasLoopbackHostHeader(req('[::1]:notaport'))).toBe(false);
+      expect(hasLoopbackHostHeader(req('[::1]:'))).toBe(false);
+      expect(hasLoopbackHostHeader(req('[127.0.0.1]'))).toBe(false);
+      expect(hasLoopbackHostHeader(req('[127.0.0.1]:3000'))).toBe(false);
+      expect(hasLoopbackHostHeader(req('[localhost]'))).toBe(false);
+    });
   });
 
   describe('parseHostWithoutPort', () => {
     it('strips port', () => expect(parseHostWithoutPort('127.0.0.1:3000')).toBe('127.0.0.1'));
     it('keeps bare host', () => expect(parseHostWithoutPort('localhost')).toBe('localhost'));
-    it('handles bracketed IPv6', () => expect(parseHostWithoutPort('[::1]:3000')).toBe('::1'));
+    it('handles bracketed IPv6', () => {
+      expect(parseHostWithoutPort('[::1]')).toBe('::1');
+      expect(parseHostWithoutPort('[::1]:3000')).toBe('::1');
+      expect(parseHostWithoutPort('[2001:DB8::1]:8080')).toBe('2001:db8::1');
+    });
+    it('does not unwrap malformed or non-IPv6 bracketed hosts', () => {
+      expect(parseHostWithoutPort('[::1]evil.example:37777')).toBe('[::1]evil.example:37777');
+      expect(parseHostWithoutPort('[::1]:notaport')).toBe('[::1]:notaport');
+      expect(parseHostWithoutPort('[::1]:')).toBe('[::1]:');
+      expect(parseHostWithoutPort('[127.0.0.1]:3000')).toBe('[127.0.0.1]:3000');
+      expect(parseHostWithoutPort('[localhost]')).toBe('[localhost]');
+      expect(parseHostWithoutPort('[::1')).toBe('[::1');
+    });
     it('lowercases', () => expect(parseHostWithoutPort('EXAMPLE.COM')).toBe('example.com'));
   });
 
