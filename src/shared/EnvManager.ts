@@ -193,17 +193,20 @@ function parseEnvFile(content: string): Record<string, string> {
 
 /**
  * The written form of one value: bare when nothing in it reads as structure,
- * otherwise wrapped in the quote character it does not contain. node's
- * `util.parseEnv` honours `"..."` and `'...'`, but neither quote can hold
- * itself, so a value with a `"` is single-quoted and vice versa. A value
- * holding both cannot be represented here; it keeps the double-quoted form it
+ * otherwise wrapped in a quote character it does not contain. Node's
+ * `util.parseEnv` honours `'...'`, `` `...` ``, and `"..."`. Single quotes and
+ * backticks preserve values verbatim (without expanding `\n`/`\r`), so they are
+ * preferred ahead of double quotes, and backticks also allow values that hold
+ * both `'` and `"` to round-trip unchanged. A value holding all three quote
+ * characters cannot be represented cleanly; it keeps the double-quoted form it
  * had before and is logged.
  */
 function quoteEnvValue(key: string, value: string): string {
-  if (!/[\s#='"]/.test(value)) return value;
+  if (!/[\s#='"`]/.test(value)) return value;
   if (!value.includes("'")) return `'${value}'`;
+  if (!value.includes('`')) return `\`${value}\``;
   if (!value.includes('"')) return `"${value}"`;
-  logger.warn('ENV', 'A credential value holds both quote characters; writing it double-quoted as before', { key });
+  logger.warn('ENV', 'A credential value holds all three quote characters; writing it double-quoted as before', { key });
   return `"${value}"`;
 }
 

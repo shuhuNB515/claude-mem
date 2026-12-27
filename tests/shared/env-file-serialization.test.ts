@@ -18,6 +18,11 @@ describe('serializeEnvFile writes values dotenv parses back unchanged', () => {
     TRAILING_DOUBLE_QUOTE: 'value"',
     ONLY_DOUBLE_QUOTE: '"',
     ONLY_SINGLE_QUOTE: "'",
+    BACKTICK_WRAPPED: '`secret`',
+    BOTH_SINGLE_AND_DOUBLE_QUOTE: `a'b"c`,
+    SINGLE_QUOTE_AND_BACKSLASH_N: "a'b\\nc",
+    SINGLE_QUOTE_AND_BACKSLASH_R: "a'b\\rc",
+    SINGLE_QUOTE_AND_BACKTICK: "a'`b",
   };
 
   it('round-trips every value', () => {
