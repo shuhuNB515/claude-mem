@@ -9,22 +9,33 @@ export const MAX_ERROR_BODY_BYTES = 64 * 1024;
  */
 export async function readCappedErrorBody(response: Response, maxBytes: number = MAX_ERROR_BODY_BYTES): Promise<string> {
   if (!response.body) return '';
+  const limit = Number.isFinite(maxBytes) ? Math.max(0, maxBytes) : 0;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let text = '';
   let bytesRead = 0;
+  let finished = false;
   try {
-    while (bytesRead < maxBytes) {
+    while (bytesRead < limit) {
       const { done, value } = await reader.read();
-      if (done) return text + decoder.decode();
-      const remainingBytes = maxBytes - bytesRead;
+      if (done) {
+        finished = true;
+        return text + decoder.decode();
+      }
+      const remainingBytes = limit - bytesRead;
       const chunk = value.byteLength > remainingBytes ? value.subarray(0, remainingBytes) : value;
       bytesRead += chunk.byteLength;
       text += decoder.decode(chunk, { stream: true });
     }
-    await reader.cancel();
     return text + decoder.decode();
   } finally {
+    if (!finished) {
+      try {
+        await reader.cancel();
+      } catch {
+        // The body already failed or closed; preserve the original error/result.
+      }
+    }
     reader.releaseLock();
   }
 }
@@ -50,10 +61,17 @@ export async function readCappedBodyText(response: Response, maxBytes: number): 
   const decoder = new TextDecoder();
   let text = '';
   let bytesRead = 0;
+  let finished = false;
   try {
+    if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+      throw new ResponseBodyTooLargeError(maxBytes);
+    }
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        finished = true;
+        break;
+      }
       bytesRead += value.byteLength;
       if (bytesRead > maxBytes) {
         throw new ResponseBodyTooLargeError(maxBytes);
@@ -61,10 +79,12 @@ export async function readCappedBodyText(response: Response, maxBytes: number): 
       text += decoder.decode(value, { stream: true });
     }
   } finally {
-    try {
-      await reader.cancel();
-    } catch {
-      // The body already finished or already failed; the error above wins.
+    if (!finished) {
+      try {
+        await reader.cancel();
+      } catch {
+        // The body already finished or already failed; the error above wins.
+      }
     }
     reader.releaseLock();
   }
