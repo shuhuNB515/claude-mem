@@ -71,6 +71,13 @@ describe('Claude Code rules import chain', () => {
     expect(claudeCodeImportLine('/tmp/odd\\name.md', '/home/me', '/')).toBe('@/tmp/odd\\name.md');
   });
 
+  it('collapses paths when home has trailing separators and ignores an empty home', () => {
+    expect(claudeCodeImportLine('/home/me/.claude-mem/MY-RULES.md', '/home/me/', '/')).toBe('@~/.claude-mem/MY-RULES.md');
+    expect(claudeCodeImportLine('C:\\Users\\me\\.claude-mem\\MY-RULES.md', 'C:\\Users\\me\\', '\\')).toBe('@~/.claude-mem/MY-RULES.md');
+    expect(claudeCodeImportLine('/etc/claude-mem/MY-RULES.md', '', '/')).toBe('@/etc/claude-mem/MY-RULES.md');
+    expect(claudeCodeImportLine('/opt/rules.md', '/', '/')).toBe('@~/opt/rules.md');
+  });
+
   it('counts the home-relative and the absolute forward-slash spellings as the import', () => {
     const absolute = `@${forwardSlashPath(paths.myRulesPath).replaceAll(' ', '\\ ')}`;
     expect(hasImportLine(`# Mine\n${claudeCodeImportLine(paths.myRulesPath)}\n`, paths.myRulesPath)).toBe(true);

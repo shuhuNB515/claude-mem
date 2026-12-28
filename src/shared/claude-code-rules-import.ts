@@ -42,8 +42,15 @@ export function forwardSlashPath(filePath: string, separator: string = sep): str
 /** A path as a person types it: `~/…` under the home folder, else absolute, with `/` separators. */
 export function homeRelativePath(filePath: string, home: string = homedir(), separator: string = sep): string {
   const path = forwardSlashPath(filePath, separator);
-  const root = forwardSlashPath(home, separator);
-  return path === root || path.startsWith(`${root}/`) ? `~${path.slice(root.length)}` : path;
+  let root = forwardSlashPath(home, separator);
+  if (!root) return path;
+  // Strip trailing slashes unless root is '/' or a Windows drive root like 'C:/'.
+  while (root.length > 1 && root.endsWith('/') && !/^[A-Za-z]:\/$/.test(root)) {
+    root = root.slice(0, -1);
+  }
+  const prefix = root.endsWith('/') ? root : `${root}/`;
+  if (path === root) return '~';
+  return path.startsWith(prefix) ? `~/${path.slice(prefix.length)}` : path;
 }
 
 /** The `@path` line that makes Claude Code load a file. Claude Code ends @path at an unescaped space; quoting it is not an import. */
