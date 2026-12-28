@@ -15,15 +15,17 @@ function rawText(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim() : '';
 }
 
+const DECIMAL_NUMBER_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 /**
- * Strictly parses a numeric setting: the whole string must be a finite number
- * inside [min, max] (and a whole number when `integer`). Anything else is null.
+ * Strictly parses a numeric setting: the whole string must be a finite decimal
+ * number inside [min, max] (and a whole number when `integer`). Anything else is null.
  */
 export function parseBoundedNumber(raw: RawSetting, bounds: NumberBounds): number | null {
   const text = rawText(raw);
-  if (!text) return null;
+  if (!text || !DECIMAL_NUMBER_PATTERN.test(text)) return null;
   const parsed = Number(text);
   if (!Number.isFinite(parsed) || parsed < bounds.min || parsed > bounds.max) return null;
   if (bounds.integer && !Number.isInteger(parsed)) return null;
-  return parsed;
+  return parsed === 0 ? 0 : parsed;
 }
