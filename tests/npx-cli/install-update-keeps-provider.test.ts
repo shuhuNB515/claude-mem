@@ -154,6 +154,65 @@ describe('npx claude-mem update keeps the configured provider', () => {
     });
   }
 
+  it.skipIf(process.platform === 'win32')(
+    'preserves ~/.claude-mem/.env credentials and api-key/gateway auth on At Home existing billing even with a Claude plan login (#7058)',
+    async () => {
+      const claude = join(envDir, 'claude');
+      writeFileSync(
+        claude,
+        `#!/bin/sh\ncase "$*" in *--version*) echo '2.1.358 (Claude Code)';; *) echo '{"loggedIn":true}';; esac\n`,
+        { mode: 0o755 },
+      );
+      const profile = join(envDir, 'profile');
+      mkdirSync(profile);
+      writeSettings({
+        ...ACCOUNT_SETTINGS,
+        CLAUDE_CODE_PATH: claude,
+        CLAUDE_MEM_CLAUDE_CONFIG_DIR: profile,
+        CLAUDE_MEM_PROVIDER: 'claude',
+        CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'api-key',
+        CLAUDE_MEM_QUOTA_FALLBACK_AUTH_METHOD: 'subscription',
+      });
+      const envContent = 'ANTHROPIC_API_KEY=sk-ant-keep-me\n';
+      writeFileSync(process.env.CLAUDE_MEM_ENV_FILE!, envContent);
+
+      expect(
+        await promptProvider(
+          { provider: 'claude', providerSource: 'browser', preserveExistingClaudeAuth: true },
+          null,
+          '0.0.0-test',
+        ),
+      ).toBe('claude');
+
+      expect(readFileSync(process.env.CLAUDE_MEM_ENV_FILE!, 'utf-8')).toBe(envContent);
+      const saved = JSON.parse(readFileSync(USER_SETTINGS_PATH, 'utf-8'));
+      expect(saved.CLAUDE_MEM_PROVIDER).toBe('claude');
+      expect(saved.CLAUDE_MEM_CLAUDE_AUTH_METHOD).toBe('api-key');
+      expect(saved.CLAUDE_MEM_QUOTA_FALLBACK_AUTH_METHOD).toBe('subscription');
+      // Migrating off CMEM Pro / Cloud Sync to At Home still clears cloud/Pro credentials.
+      expect(saved.CLAUDE_MEM_CLOUD_SYNC_TOKEN).toBe('');
+      expect(saved.CLAUDE_MEM_OPENROUTER_API_KEY).toBe('');
+
+      // Gateway variant: preserves ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN and keeps gateway auth method.
+      const gatewayEnv = 'ANTHROPIC_BASE_URL=https://gateway.example.test\nANTHROPIC_AUTH_TOKEN=gw-tok-keep\n';
+      writeFileSync(process.env.CLAUDE_MEM_ENV_FILE!, gatewayEnv);
+      writeSettings({
+        CLAUDE_CODE_PATH: claude,
+        CLAUDE_MEM_CLAUDE_CONFIG_DIR: profile,
+        CLAUDE_MEM_PROVIDER: 'claude',
+      });
+      expect(
+        await promptProvider(
+          { provider: 'claude', providerSource: 'browser', preserveExistingClaudeAuth: true },
+          null,
+          '0.0.0-test',
+        ),
+      ).toBe('claude');
+      expect(readFileSync(process.env.CLAUDE_MEM_ENV_FILE!, 'utf-8')).toBe(gatewayEnv);
+      expect(JSON.parse(readFileSync(USER_SETTINGS_PATH, 'utf-8')).CLAUDE_MEM_CLAUDE_AUTH_METHOD).toBe('gateway');
+    },
+  );
+
   it('counts a pool kept in ~/.claude-mem/.env, as the worker does', async () => {
     writeFileSync(process.env.CLAUDE_MEM_ENV_FILE!, 'GEMINI_API_KEYS=key-one,key-two\n');
     writeSettings({ CLAUDE_MEM_PROVIDER: 'gemini' });

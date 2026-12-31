@@ -1546,21 +1546,37 @@ export async function promptProvider(
 
   const useSubscriptionAuth = async () => {
     // The key or gateway in ~/.claude-mem/.env is cleared so the plan bills.
-    // Unless a plan login is found to switch to, clearing it would leave no way to write
-    // notes, and that file is where people are told to put their key.
+    // Keep it when either (a) no plan login exists to switch to, or (b) the
+    // browser setup "At Home" choice explicitly kept existing billing (#7058).
     const envFile = loadClaudeMemEnv();
-    const keepsEnvFile = Boolean(envFile.ANTHROPIC_API_KEY || envFile.ANTHROPIC_BASE_URL || envFile.ANTHROPIC_AUTH_TOKEN)
-      && !await hasClaudeLoginBesidesEnvFile();
+    const hasEnvCredentials = Boolean(
+      envFile.ANTHROPIC_API_KEY || envFile.ANTHROPIC_BASE_URL || envFile.ANTHROPIC_AUTH_TOKEN,
+    );
+    const persistedAuth = persistedSettings.CLAUDE_MEM_CLAUDE_AUTH_METHOD;
+    const preserveExisting = options.preserveExistingClaudeAuth === true;
+    const keepsEnvFile = hasEnvCredentials
+      && (preserveExisting || !await hasClaudeLoginBesidesEnvFile());
+    const preservedAuthMethod = keepsEnvFile
+      ? (persistedAuth === 'api-key' || persistedAuth === 'gateway'
+          ? persistedAuth
+          : (envFile.ANTHROPIC_BASE_URL ? 'gateway' : 'api-key'))
+      : (preserveExisting && (persistedAuth === 'api-key' || persistedAuth === 'gateway')
+          ? persistedAuth
+          : undefined);
     const wrote = mergeSettings({
       ...buildAnthropicMaxLocalSettings(persistedSettings),
-      ...(keepsEnvFile ? { CLAUDE_MEM_CLAUDE_AUTH_METHOD: envFile.ANTHROPIC_BASE_URL ? 'gateway' : 'api-key' } : {}),
+      ...(preservedAuthMethod ? { CLAUDE_MEM_CLAUDE_AUTH_METHOD: preservedAuthMethod } : {}),
     });
     if (!wrote) {
       p.cancel('Could not save the local Anthropic Max configuration.');
       process.exit(1);
     }
     if (keepsEnvFile) {
-      log.info('Disabled cloud sync. No Claude plan login was found here, so claude-mem keeps using the Anthropic credentials in ~/.claude-mem/.env.');
+      log.info(
+        preserveExisting
+          ? 'Disabled cloud sync and kept your existing Anthropic credentials in ~/.claude-mem/.env.'
+          : 'Disabled cloud sync. No Claude plan login was found here, so claude-mem keeps using the Anthropic credentials in ~/.claude-mem/.env.',
+      );
       return;
     }
     saveClaudeMemEnv({
@@ -2987,6 +3003,14 @@ export interface InstallOptions {
    * install_completed as `provider_source`.
    */
   providerSource?: 'flag' | 'default' | 'persisted' | 'prompt' | 'browser';
+  /**
+   * Internal flag set by the browser setup "At Home" choice when keeping
+   * existing local billing (`memoryBilling: 'existing'`), so user-configured
+   * Anthropic API/gateway credentials in ~/.claude-mem/.env and
+   * CLAUDE_MEM_CLAUDE_AUTH_METHOD are preserved even when Claude Code also has
+   * a plan login on the machine (#7058).
+   */
+  preserveExistingClaudeAuth?: boolean;
   model?: string;
   noAutoStart?: boolean;
   disableAutoMemory?: boolean;
@@ -4046,9 +4070,12 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
             browserCloudSyncOffer = setupCloudSyncOffer(choice);
             shareWorkView = choice.shareWorkView;
             if (choice.branch === 'home') {
-              // At Home: the existing local branch (logged-in Claude SDK account, no claude-mem login).
+              // At Home: local Claude branch (no claude-mem login). When keeping
+              // existing billing, preserve ~/.claude-mem/.env Anthropic credentials
+              // and CLAUDE_MEM_CLAUDE_AUTH_METHOD even if a Claude plan login exists.
               options.provider = 'claude';
               options.providerSource = 'browser';
+              options.preserveExistingClaudeAuth = choice.memoryBilling === 'existing';
               browserProvider = await promptProvider(options, null, version);
               await promptClaudeModel(options, false);
               return 'home-ready';

@@ -504,6 +504,48 @@ describe('install in GUI mode (interactive TTY, no --provider)', () => {
     expect(lines.join('\n')).toContain('No card needed for your first trial.');
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'At Home reinstall with existing billing preserves ~/.claude-mem/.env ANTHROPIC_API_KEY and api-key auth even with a Claude plan login (#7058)',
+    async () => {
+      const claude = join(bin, 'claude-logged-in');
+      writeFileSync(
+        claude,
+        `#!/bin/sh\ncase "$*" in *--version*) echo '2.1.358 (Claude Code)';; *) echo '{"loggedIn":true}';; esac\n`,
+        { mode: 0o755 },
+      );
+      const envPath = process.env.CLAUDE_MEM_ENV_FILE!;
+      const envBefore = 'ANTHROPIC_API_KEY=sk-ant-keep-home\nANTHROPIC_BASE_URL=\nANTHROPIC_AUTH_TOKEN=\n';
+      writeFileSync(envPath, envBefore);
+      writeFileSync(settingsPath, JSON.stringify({
+        ...baseSettings,
+        CLAUDE_CODE_PATH: claude,
+        CLAUDE_MEM_PROVIDER: 'claude',
+        CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'api-key',
+        CLAUDE_MEM_QUOTA_FALLBACK_AUTH_METHOD: 'subscription',
+        CLAUDE_MEM_CLOUD_SYNC_TOKEN: 'old-sync-token',
+      }, null, 2));
+      try {
+        const install = runInstallCommand({});
+        await waitForStage('waiting-for-choice');
+        expect((await browserPost('/api/setup/choice', { branch: 'home', memoryBilling: 'existing' })).status).toBe(200);
+        await waitForStage('home-ready');
+        expect((await browserPost('/api/setup/complete', {})).status).toBe(200);
+        await install;
+
+        expect(readFileSync(envPath, 'utf8')).toBe(envBefore);
+        expect(readSettings()).toMatchObject({
+          CLAUDE_MEM_PROVIDER: 'claude',
+          CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'api-key',
+          CLAUDE_MEM_QUOTA_FALLBACK_AUTH_METHOD: 'subscription',
+          CLAUDE_MEM_CLOUD_SYNC_TOKEN: '',
+        });
+      } finally {
+        rmSync(envPath, { force: true });
+        rmSync(claude, { force: true });
+      }
+    },
+  );
+
   it('offers the trial without the no-card wording while cmem.ai has it switched off', async () => {
     noCardWording = false;
     const install = runInstallCommand({});
