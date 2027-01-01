@@ -227,3 +227,44 @@ test('an export too large to read is skipped for the next one, and a missing day
     assert.equal(quote.conversationId, '1234abcd');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('attaches evidence and enforces exclusions for prompts stored with legacy epoch seconds', async () => {
+  const { writeOwnerPromptsFile } = await import('../../../src/services/prompt-import/owner-prompts-file.ts');
+  const exactAt = '2026-12-11T00:00:02.000Z';
+  const promptInSeconds = { ...prompt, created_at_epoch: Math.floor(Date.parse(exactAt) / 1000) };
+
+  // Minute-rounded quote matches a prompt stored in epoch seconds.
+  const minuteRule = review([promptInSeconds], undefined, at);
+  assert.deepEqual(minuteRule.quotes[0], {
+    at, kind: 'directive', quote: 'always verify changes', promptId: 11,
+    folder: '/work/web', project: 'org/web', conversationId: 'example-session',
+  });
+
+  // Non-minute-aligned exact quote matches the normalized millisecond instant, and rejects neighboring seconds.
+  const exactRule = review([promptInSeconds], undefined, exactAt);
+  assert.equal(exactRule.quotes[0].promptId, 11);
+  assert.equal(exactRule.quotes[0].conversationId, 'example-session');
+  assert.equal(exactRule.quotes[0].folder, '/work/web');
+  const mismatchedRule = review([promptInSeconds], undefined, '2026-12-11T00:00:03.000Z');
+  assert.equal(mismatchedRule.quotes[0].promptId, undefined);
+  assert.equal(mismatchedRule.quotes[0].conversationId, undefined);
+
+  // Null/non-finite epochs never coerce to 0 (1970-01-01T00:00:00.000Z).
+  const nullEpochRule = review([{ ...prompt, created_at_epoch: null }], undefined, '1970-01-01T00:00:00.000Z');
+  assert.equal(nullEpochRule.quotes[0].promptId, undefined);
+
+  // Excluded prompts stored in epoch seconds still block archived owner-prompts.md entries in the same minute.
+  const dir = mkdtempSync(join(tmpdir(), 'rule-seconds-excluded-'));
+  try {
+    const folder = join(dir, 'owner-goals', '2026-12-11');
+    const text = 'Please always verify changes.';
+    await writeOwnerPromptsFile({ folder, scan: async () => ({ agentWritten: [], ownerPrompts: [
+      { agent: 'codex', cwd: '/work/web', sessionId: 'example-session', project: 'org/web', at: Date.parse(at), text },
+    ] }) });
+    const quote = { quote: 'always verify changes', at };
+    attachRuleEvidence([{ scopeTier: 'project', scopeName: 'org/web', quotes: [quote] }],
+      { sessions: [session], prompts: [] }, new Set([11]), dir, [promptInSeconds]);
+    assert.deepEqual(quote, { quote: 'always verify changes', at });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
