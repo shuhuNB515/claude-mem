@@ -5,6 +5,7 @@
 import { statSync } from 'node:fs';
 import { basename, extname, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
+import { asMs, MILLIS_EPOCH_FLOOR } from '../telemetry/common.js';
 
 // Files a person opens, not source code. Anything else stays in the work history.
 const FILE_KINDS = {
@@ -910,6 +911,16 @@ function productIndexClauses(database) {
   return clauses;
 }
 
+function productEpochFilter(sinceEpoch) {
+  if (sinceEpoch >= MILLIS_EPOCH_FLOOR) {
+    return {
+      clause: `(created_at_epoch >= ? OR (created_at_epoch >= ? AND created_at_epoch < ${MILLIS_EPOCH_FLOOR}))`,
+      params: [sinceEpoch, Math.ceil(sinceEpoch / 1000)],
+    };
+  }
+  return { clause: 'created_at_epoch >= ?', params: [sinceEpoch] };
+}
+
 function selectiveProductIndexClauses(database, sinceEpoch, limit) {
   // A broad positive cutoff can be as expensive as an unbounded read: forcing
   // its time index scans/sorts all candidates instead of stopping at LIMIT.
@@ -919,6 +930,7 @@ function selectiveProductIndexClauses(database, sinceEpoch, limit) {
   if (!(sinceEpoch > 0) || !Number.isSafeInteger(limit) || limit <= 0) return {};
   const sampleSize = Math.min(limit, 128);
   const indexes = productIndexClauses(database);
+  const since = productEpochFilter(sinceEpoch);
   const selected = {};
   // Publisher and Git queries have independent limits and match densities;
   // a dense lane must not hide the other lane's sparse historical ID scan.
@@ -933,9 +945,9 @@ function selectiveProductIndexClauses(database, sinceEpoch, limit) {
     let sample;
     try {
       sample = database.prepare(`SELECT COUNT(*) AS sampled,
-        COALESCE(SUM(CASE WHEN created_at_epoch >= ? AND (${predicate}) THEN 1 ELSE 0 END), 0) AS matches
+        COALESCE(SUM(CASE WHEN ${since.clause} AND (${predicate}) THEN 1 ELSE 0 END), 0) AS matches
         FROM (SELECT ${columns} FROM ${table} ORDER BY id DESC LIMIT ?)
-      `).get(sinceEpoch, sampleSize);
+      `).get(...since.params, sampleSize);
     } catch (error) {
       // Match agent-view's safeRead support for older/minimal schemas. The
       // normal read callback still decides how missing content is represented.
@@ -951,8 +963,8 @@ function selectiveProductIndexClauses(database, sinceEpoch, limit) {
     // estimated ID scan; 128K is the maximum estimate for our 2K/128 sample.
     const budget = Math.min(128_000, Math.floor(estimatedIdScan / 2));
     const candidates = database.prepare(`SELECT COUNT(*) AS count FROM (
-      SELECT 1 FROM ${table}${clause} WHERE created_at_epoch >= ? LIMIT ?
-    )`).get(sinceEpoch, budget + 1).count;
+      SELECT 1 FROM ${table}${clause} WHERE ${since.clause} LIMIT ?
+    )`).get(...since.params, budget + 1).count;
     if (candidates <= budget) selected[lane] = clause;
   }
   return selected;
@@ -964,18 +976,20 @@ function selectiveProductIndexClauses(database, sinceEpoch, limit) {
  * predicates; ID ordering is still applied to the complete matching set. */
 export function readProductRecords(read, sinceEpoch, limit = 2000, { database } = {}) {
   const indexes = selectiveProductIndexClauses(database, sinceEpoch, limit);
-  const publishingCalls = read(`SELECT id, session_db_id, prompt_number, tool_name, tool_input, tool_response, created_at_epoch FROM tool_uses${indexes.publishing ?? ''}
-    WHERE created_at_epoch >= ? AND ${PUBLISHING_PRODUCT_PREDICATE}
-    ORDER BY id DESC LIMIT ?`, [sinceEpoch, limit]);
-  const gitCalls = read(`SELECT id, session_db_id, prompt_number, tool_name, tool_input, tool_response, created_at_epoch FROM tool_uses${indexes.git ?? ''}
-    WHERE created_at_epoch >= ? AND ${GIT_PRODUCT_PREDICATE} AND NOT ${GH_PR_CREATE_PREDICATE}
-    ORDER BY id DESC LIMIT ?`, [sinceEpoch, limit]);
+  const since = productEpochFilter(sinceEpoch);
+  const createdMs = asMs('created_at_epoch');
+  const publishingCalls = read(`SELECT id, session_db_id, prompt_number, tool_name, tool_input, tool_response, ${createdMs} AS created_at_epoch FROM tool_uses${indexes.publishing ?? ''}
+    WHERE ${since.clause} AND ${PUBLISHING_PRODUCT_PREDICATE}
+    ORDER BY id DESC LIMIT ?`, [...since.params, limit]);
+  const gitCalls = read(`SELECT id, session_db_id, prompt_number, tool_name, tool_input, tool_response, ${createdMs} AS created_at_epoch FROM tool_uses${indexes.git ?? ''}
+    WHERE ${since.clause} AND ${GIT_PRODUCT_PREDICATE} AND NOT ${GH_PR_CREATE_PREDICATE}
+    ORDER BY id DESC LIMIT ?`, [...since.params, limit]);
   const productCalls = [...publishingCalls, ...gitCalls];
-  const productObservations = read(`SELECT id, memory_session_id, prompt_number, files_modified, created_at_epoch FROM observations${indexes.observations ?? ''}
-    WHERE created_at_epoch >= ? AND (${FILE_EXTENSION_PATTERN}) ORDER BY id DESC LIMIT ?`, [sinceEpoch, limit]);
+  const productObservations = read(`SELECT id, memory_session_id, prompt_number, files_modified, ${createdMs} AS created_at_epoch FROM observations${indexes.observations ?? ''}
+    WHERE ${since.clause} AND (${FILE_EXTENSION_PATTERN}) ORDER BY id DESC LIMIT ?`, [...since.params, limit]);
   // Bucket copies the Stop hook made; a database from before the table existed has none (safeRead answers []).
-  const productDeliverables = read(`SELECT id, project, content_session_id, platform_source, title, kind, source_path, bucket_path, created_at_epoch
-    FROM deliverables WHERE created_at_epoch >= ? ORDER BY id DESC LIMIT ?`, [sinceEpoch, limit]);
+  const productDeliverables = read(`SELECT id, project, content_session_id, platform_source, title, kind, source_path, bucket_path, ${createdMs} AS created_at_epoch
+    FROM deliverables WHERE ${since.clause} ORDER BY id DESC LIMIT ?`, [...since.params, limit]);
   return { productCalls, productObservations, productDeliverables };
 }
 

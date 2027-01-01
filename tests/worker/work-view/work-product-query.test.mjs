@@ -232,3 +232,75 @@ test('indexed legacy tables missing product columns retain missing-column tolera
     assert.deepEqual(records.productObservations, []);
   } finally { db.close(); }
 });
+
+test('millisecond cutoffs include legacy epoch-seconds product rows, normalize to ms, and preserve index plans', () => {
+  const db = new Database(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE tool_uses (id INTEGER PRIMARY KEY, session_db_id INTEGER, prompt_number INTEGER,
+        tool_name TEXT, tool_input TEXT, tool_response TEXT, created_at_epoch INTEGER);
+      CREATE TABLE observations (id INTEGER PRIMARY KEY, memory_session_id TEXT, prompt_number INTEGER,
+        files_modified TEXT, created_at_epoch INTEGER);
+      CREATE TABLE deliverables (id INTEGER PRIMARY KEY, project TEXT, content_session_id TEXT,
+        platform_source TEXT, title TEXT, kind TEXT, source_path TEXT, bucket_path TEXT, created_at_epoch INTEGER);
+      CREATE INDEX idx_tool_uses_created_at_epoch ON tool_uses(created_at_epoch);
+      CREATE INDEX idx_observations_created ON observations(created_at_epoch DESC);
+    `);
+    const cutoffMs = Date.UTC(2026, 11, 15, 0, 0, 0, 500); // 1797292800500 -> ceil sec is 1797292801
+    const cutoffSec = Math.floor(cutoffMs / 1000);         // 1797292800 (0.5s before cutoff -> excluded)
+    const afterSec = cutoffSec + 1;                         // 1797292801 (0.5s after cutoff -> included)
+    const afterMs = cutoffMs + 2000;
+    const oldMs = cutoffMs - 86_400_000;
+
+    const call = db.prepare('INSERT INTO tool_uses VALUES (?, 1, 1, ?, ?, ?, ?)');
+    const obs = db.prepare("INSERT INTO observations VALUES (?, 'm', 1, ?, ?)");
+    db.transaction(() => {
+      // Pad older history so selective index mode engages on sparse product lanes.
+      for (let id = 100; id < 10_100; id++) {
+        call.run(id, 'Read', '{}', '{}', oldMs);
+        obs.run(id, '[]', oldMs);
+      }
+      // Epoch-seconds rows after cutoff (must be included and normalized to ms)
+      call.run(1, 'Artifact', '{}', '{"url":"https://example.com/sec-artifact"}', afterSec);
+      call.run(2, 'Bash', '{"command":"git push"}', '{}', afterSec + 10);
+      // Epoch-seconds row 0.5s before sub-second cutoff (must be excluded by Math.ceil)
+      call.run(3, 'Artifact', '{}', '{"url":"https://example.com/before-subsec"}', cutoffSec);
+      // Millisecond row after cutoff (must also be included)
+      call.run(4, 'Artifact', '{}', '{"url":"https://example.com/ms-artifact"}', afterMs);
+      obs.run(1, '["/work/legacy-sec.png"]', afterSec);
+      obs.run(2, '["/work/before-sec.png"]', cutoffSec);
+      obs.run(3, '["/work/modern-ms.pdf"]', afterMs);
+      db.prepare('INSERT INTO deliverables VALUES (?, "p", "c", "claude", ?, "page", "/src", "/bucket", ?)')
+        .run(1, 'sec-deliverable', afterSec);
+      db.prepare('INSERT INTO deliverables VALUES (?, "p", "c", "claude", ?, "page", "/src2", "/bucket2", ?)')
+        .run(2, 'before-deliverable', cutoffSec);
+    })();
+
+    const statements = [];
+    const fetch = (sql, params) => {
+      statements.push({ sql, plan: db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params).map(r => r.detail) });
+      return db.prepare(sql).all(...params);
+    };
+    const optimized = readProductRecords(fetch, cutoffMs, 2000, { database: db });
+    const baseline = readProductRecords((sql, params) => db.prepare(sql).all(...params), cutoffMs, 2000);
+    assert.deepEqual(optimized, baseline);
+
+    assert.deepEqual(optimized.productCalls.map(r => [r.id, r.created_at_epoch]), [
+      [4, afterMs],
+      [1, afterSec * 1000],
+      [2, (afterSec + 10) * 1000],
+    ]);
+    assert.deepEqual(optimized.productObservations.map(r => [r.id, r.created_at_epoch]), [
+      [3, afterMs],
+      [1, afterSec * 1000],
+    ]);
+    assert.deepEqual(optimized.productDeliverables.map(r => [r.id, r.created_at_epoch]), [
+      [1, afterSec * 1000],
+    ]);
+    for (const query of statements.slice(0, 3)) {
+      assert.match(query.sql, /INDEXED BY idx_(tool_uses_created_at_epoch|observations_created)/);
+      assert.ok(query.plan.some(detail => /SEARCH .* USING INDEX .*created.*created_at_epoch>/.test(detail)), query.plan.join('\n'));
+    }
+  } finally { db.close(); }
+});
+
